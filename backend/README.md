@@ -29,6 +29,14 @@ Run the API test suite with:
 dotnet test ReBreak.slnx
 ```
 
+## API documentation
+
+In Development, NSwag serves the OpenAPI document at `/swagger/v1/swagger.json`
+and Swagger UI at `/swagger`. The interactive documentation and document are
+not exposed outside Development. To exercise protected POST operations in
+Swagger UI, first call `/api/auth/csrf`, then enter its `requestToken` in the
+operation's `X-CSRF-TOKEN` field. Fetch a new token after signing in or out.
+
 ## Authentication
 
 The API uses HTTP-only Identity cookies. Fetch `GET /api/auth/csrf` before

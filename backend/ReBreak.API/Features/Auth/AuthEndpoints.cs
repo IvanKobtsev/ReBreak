@@ -17,15 +17,25 @@ public static class AuthEndpoints
         {
             var tokens = antiforgery.GetAndStoreTokens(context);
             return Results.Ok(new CsrfTokenResponse(tokens.RequestToken!));
-        });
+        }).Produces<CsrfTokenResponse>();
 
         auth.MapPost("/register", RegisterAsync)
-            .AddEndpointFilter(ValidateAntiforgeryAsync);
+            .AddEndpointFilter(ValidateAntiforgeryAsync)
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         auth.MapPost("/login", LoginAsync)
-            .AddEndpointFilter(ValidateAntiforgeryAsync);
+            .AddEndpointFilter(ValidateAntiforgeryAsync)
+            .Produces<CurrentUserResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status423Locked)
+            .ProducesValidationProblem();
         auth.MapPost("/logout", LogoutAsync)
             .AddEndpointFilter(ValidateAntiforgeryAsync)
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized);
 
         auth.MapGet("/me", async (UserService users, HttpContext context) =>
         {
@@ -40,20 +50,32 @@ public static class AuthEndpoints
                 ? Results.NotFound()
                 : Results.Ok(new CurrentUserResponse(user.Id!, user.Email!));
         })
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .Produces<CurrentUserResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status404NotFound);
 
         auth.MapPost("/password-reset", RequestPasswordResetAsync)
-            .AddEndpointFilter(ValidateAntiforgeryAsync);
+            .AddEndpointFilter(ValidateAntiforgeryAsync)
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         auth.MapGet("/confirm-email", (HttpContext context, IAntiforgery antiforgery) =>
             ActionPage("Confirm email", "Confirm your email address.", "/api/auth/confirm-email",
-                ["userId", "code"], antiforgery.GetAndStoreTokens(context).RequestToken!, context));
+                ["userId", "code"], antiforgery.GetAndStoreTokens(context).RequestToken!, context))
+            .Produces<string>(contentType: "text/html");
         auth.MapPost("/confirm-email", ConfirmEmailAsync)
-            .AddEndpointFilter(ValidateAntiforgeryAsync);
+            .AddEndpointFilter(ValidateAntiforgeryAsync)
+            .Accepts<ConfirmEmailForm>("application/x-www-form-urlencoded")
+            .Produces<string>(contentType: "text/html");
         auth.MapGet("/reset-password", (HttpContext context, IAntiforgery antiforgery) =>
             ActionPage("Reset password", "Choose a new password.", "/api/auth/reset-password/confirm",
-                ["email", "code"], antiforgery.GetAndStoreTokens(context).RequestToken!, context, password: true));
+                ["email", "code"], antiforgery.GetAndStoreTokens(context).RequestToken!, context, password: true))
+            .Produces<string>(contentType: "text/html");
         auth.MapPost("/reset-password/confirm", ResetPasswordAsync)
-            .AddEndpointFilter(ValidateAntiforgeryAsync);
+            .AddEndpointFilter(ValidateAntiforgeryAsync)
+            .Accepts<ResetPasswordForm>("application/x-www-form-urlencoded")
+            .Produces<string>(contentType: "text/html");
 
         return endpoints;
     }
@@ -349,4 +371,17 @@ public sealed class PasswordResetRequest
 {
     [Required, EmailAddress]
     public string Email { get; init; } = string.Empty;
+}
+
+public sealed class ConfirmEmailForm
+{
+    public string UserId { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+}
+
+public sealed class ResetPasswordForm
+{
+    public string Email { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+    public string Password { get; init; } = string.Empty;
 }

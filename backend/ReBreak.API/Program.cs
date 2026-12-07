@@ -1,10 +1,52 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using NJsonSchema;
+using NSwag;
 using ReBreak.API.Data;
 using ReBreak.API.Features.Auth;
 using ReBreak.API.Features.Users;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddOpenApiDocument(options =>
+{
+    options.Title = "ReBreak API";
+    options.Version = "v1";
+    options.PostProcess = document =>
+    {
+        string[] csrfProtectedPaths =
+        [
+            "/api/auth/register", "/api/auth/login", "/api/auth/logout",
+            "/api/auth/password-reset", "/api/auth/confirm-email", "/api/auth/reset-password/confirm"
+        ];
+        foreach (var (path, operations) in document.Paths)
+        {
+            if (!csrfProtectedPaths.Contains(path, StringComparer.OrdinalIgnoreCase)
+                || !operations.TryGetValue(OpenApiOperationMethod.Post, out var operation))
+            {
+                continue;
+            }
+
+            var formEndpoint = path.Equals("/api/auth/confirm-email", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/api/auth/reset-password/confirm", StringComparison.OrdinalIgnoreCase);
+            if (formEndpoint && operation.RequestBody?.Content.TryGetValue("application/json", out var formContent) == true)
+            {
+                operation.RequestBody.Content.Remove("application/json");
+                operation.RequestBody.Content.Add("application/x-www-form-urlencoded", formContent);
+            }
+
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "X-CSRF-TOKEN",
+                Kind = OpenApiParameterKind.Header,
+                IsRequired = !formEndpoint,
+                Type = JsonObjectType.String,
+                Description = "Token from GET /api/auth/csrf. Form submissions may instead use __RequestVerificationToken."
+            });
+        }
+    };
+});
 
 builder.Services.AddDbContext<AuthDbContext>((serviceProvider, options) =>
 {
@@ -85,7 +127,12 @@ else
 
 var app = builder.Build();
 
-if (!app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment())
+{
+    app.UseOpenApi();
+    app.UseSwaggerUi();
+}
+else
 {
     app.UseHsts();
     app.UseHttpsRedirection();
